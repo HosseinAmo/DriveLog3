@@ -40,7 +40,7 @@ fun DriveLogApp() {
                 onProfile = { nav.navigate("profile") }
             )
         }
-        composable("live") { LiveScreen() }
+        composable("live") { LiveScreen(onExit = { nav.popBackStack() }) }
         composable("profile") { ProfileScreen(onDone = { nav.popBackStack() }) }
     }
 }
