@@ -1,6 +1,7 @@
 package com.example.drivelog3
 
 import android.Manifest
+import androidx.compose.foundation.layout.Box
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
@@ -279,11 +280,8 @@ fun Stat(label: String, value: String) {
     }
 }
 
+const val MAPTILER_KEY = "qBWHNORjyJHR2nqVKaPs"
 
-// Free map tiles from CARTO (credit: © OpenStreetMap contributors © CARTO)
-const val MAPTILER_KEY = "cb1_5b48_1_b07b76a6f37e4fd76a1f5691"
-
-// Map tiles by MapTiler, © OpenStreetMap contributors
 val MapTilerStreets = object : OnlineTileSourceBase(
     "MapTilerStreets", 0, 20, 256, ".png",
     arrayOf("https://api.maptiler.com/maps/streets-v2/256/")
@@ -327,14 +325,22 @@ fun RouteMap(route: List<GeoPoint>, modifier: Modifier = Modifier) {
         }
     }
 
-    AndroidView(
-        factory = { mapView },
-        modifier = modifier,
-        update = { map ->
-            line.setPoints(route)
-            if (!map.overlays.contains(line)) map.overlays.add(line)
-            route.lastOrNull()?.let { map.controller.animateTo(it) }
-            map.invalidate()
-        }
-    )
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { mapView },
+            modifier = Modifier.fillMaxSize(),
+            update = { map ->
+                line.setPoints(route)
+                if (!map.overlays.contains(line)) map.overlays.add(line)
+                route.lastOrNull()?.let { map.controller.animateTo(it) }
+                map.invalidate()
+            }
+        )
+        // Credit required by MapTiler's free plan
+        Text(
+            "© MapTiler © OpenStreetMap contributors",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+        )
+    }
 }
