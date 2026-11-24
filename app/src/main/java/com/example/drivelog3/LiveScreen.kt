@@ -1,7 +1,6 @@
 package com.example.drivelog3
 
 import android.Manifest
-import androidx.compose.foundation.layout.Box
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
@@ -13,11 +12,10 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.os.Looper
 import android.os.SystemClock
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.util.MapTileIndex
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,8 +56,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import kotlin.math.abs
 
@@ -92,9 +93,10 @@ fun formatTime(ms: Long): String {
 
 class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListener {
 
-    private val sm = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val sensor: Sensor? = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
-        ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val sensorManager = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val motionSensor: Sensor? =
+        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val fused = LocationServices.getFusedLocationProviderClient(app)
 
     private val _g = MutableStateFlow(GForce())
@@ -122,7 +124,12 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
         _g.value = GForce()
         _track.value = TrackState(running = true)
 
-        sensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        val sensorToUse = motionSensor
+        if (sensorToUse != null) {
+            sensorManager.registerListener(
+                this, sensorToUse, SensorManager.SENSOR_DELAY_GAME
+            )
+        }
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
             .setMinUpdateIntervalMillis(500L)
@@ -139,9 +146,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
 
     fun stopSession() {
         if (!_track.value.running) return
-        timerJob?.cancel()
-        sm.unregisterListener(this)
-        fused.removeLocationUpdates(locationCallback)
+        stopListening()
         _track.update {
             it.copy(
                 running = false,
@@ -149,6 +154,12 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
                 elapsedMs = SystemClock.elapsedRealtime() - startTime
             )
         }
+    }
+
+    private fun stopListening() {
+        timerJob?.cancel()
+        sensorManager.unregisterListener(this)
+        fused.removeLocationUpdates(locationCallback)
     }
 
     private fun handleLocation(loc: Location) {
@@ -177,19 +188,18 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
         }
     }
 
-    override fun onSensorChanged(e: SensorEvent) {
-        val x = e.values[0] / SensorManager.GRAVITY_EARTH
-        val y = e.values[1] / SensorManager.GRAVITY_EARTH
+    override fun onSensorChanged(event: SensorEvent) {
+        val x = event.values[0] / SensorManager.GRAVITY_EARTH
+        val y = event.values[1] / SensorManager.GRAVITY_EARTH
         val peak = maxOf(_g.value.peak, abs(x), abs(y))
         _g.value = GForce(x, y, peak)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    override fun onCleared() {
-        timerJob?.cancel()
-        sm.unregisterListener(this)
-        fused.removeLocationUpdates(locationCallback)
+    public override fun onCleared() {
+        stopListening()
+        super.onCleared()
     }
 }
 
@@ -280,6 +290,8 @@ fun Stat(label: String, value: String) {
     }
 }
 
+// ---------- Map ----------
+
 const val MAPTILER_KEY = "qBWHNORjyJHR2nqVKaPs"
 
 val MapTilerStreets = object : OnlineTileSourceBase(
@@ -316,6 +328,12 @@ fun RouteMap(route: List<GeoPoint>, modifier: Modifier = Modifier) {
             outlinePaint.color = 0xFF1E88E5.toInt()
         }
     }
+    val marker = remember {
+        Marker(mapView).apply {
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            title = "You are here"
+        }
+    }
 
     DisposableEffect(Unit) {
         mapView.onResume()
@@ -332,7 +350,11 @@ fun RouteMap(route: List<GeoPoint>, modifier: Modifier = Modifier) {
             update = { map ->
                 line.setPoints(route)
                 if (!map.overlays.contains(line)) map.overlays.add(line)
-                route.lastOrNull()?.let { map.controller.animateTo(it) }
+                route.lastOrNull()?.let { last ->
+                    marker.position = last
+                    if (!map.overlays.contains(marker)) map.overlays.add(marker)
+                    map.controller.animateTo(last)
+                }
                 map.invalidate()
             }
         )
