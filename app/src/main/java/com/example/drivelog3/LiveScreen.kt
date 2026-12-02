@@ -3,6 +3,7 @@ package com.example.drivelog3
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import kotlinx.coroutines.NonCancellable
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
