@@ -27,4 +27,7 @@ abstract class SessionDao {
 
     @Query("SELECT * FROM route_points WHERE sessionId = :sessionId ORDER BY position")
     abstract suspend fun pointsFor(sessionId: Long): List<RoutePointEntity>
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    abstract suspend fun sessionById(id: Long): SessionEntity?
 }

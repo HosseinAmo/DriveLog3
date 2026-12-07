@@ -19,9 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,16 +39,32 @@ fun DriveLogApp() {
         composable("home") {
             HomeScreen(
                 onStart = { nav.navigate("live") },
+                onHistory = { nav.navigate("history") },
                 onProfile = { nav.navigate("profile") }
             )
         }
         composable("live") { LiveScreen(onExit = { nav.popBackStack() }) }
         composable("profile") { ProfileScreen(onDone = { nav.popBackStack() }) }
+        composable("history") {
+            HistoryScreen(
+                onOpen = { id -> nav.navigate("session/$id") },
+                onBack = { nav.popBackStack() }
+            )
+        }
+        composable(
+            "session/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) { entry ->
+            SessionDetailScreen(
+                sessionId = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { nav.popBackStack() }
+            )
+        }
     }
 }
 
 @Composable
-fun HomeScreen(onStart: () -> Unit, onProfile: () -> Unit) {
+fun HomeScreen(onStart: () -> Unit, onHistory: () -> Unit, onProfile: () -> Unit) {
     val ctx = LocalContext.current
     val profile = remember { ProfileStore.load(ctx) }
     val carDetails = listOf(profile.year, profile.make, profile.model)
@@ -66,8 +84,10 @@ fun HomeScreen(onStart: () -> Unit, onProfile: () -> Unit) {
             Text("Car: ${profile.carName} $carDetails".trim())
         }
         Spacer(Modifier.height(24.dp))
-        OutlinedButton(onClick = onProfile) { Text("Edit driver & car profile") }
-        Spacer(Modifier.height(12.dp))
         Button(onClick = onStart) { Text("Start Session") }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onHistory) { Text("Session History") }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onProfile) { Text("Edit driver & car profile") }
     }
 }
