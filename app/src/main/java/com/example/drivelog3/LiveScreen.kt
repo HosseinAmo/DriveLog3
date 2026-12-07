@@ -72,6 +72,7 @@ data class GForce(val x: Float = 0f, val y: Float = 0f, val peak: Float = 0f)
 data class TrackState(
     val running: Boolean = false,
     val finished: Boolean = false,
+    val saved: Boolean = false,
     val hasFix: Boolean = false,
     val elapsedMs: Long = 0L,
     val speedKmh: Float = 0f,
@@ -99,6 +100,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
         sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val fused = LocationServices.getFusedLocationProviderClient(app)
+    private val dao = AppDatabase.get(app).sessionDao()
 
     private val _g = MutableStateFlow(GForce())
     val g: StateFlow<GForce> = _g
@@ -109,6 +111,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
     private var startTime = 0L
     private var timerJob: Job? = null
     private var lastLocation: Location? = null
+    private var startedAtMillis = 0L
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -121,6 +124,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
     fun startSession() {
         if (_track.value.running || _track.value.finished) return
         startTime = SystemClock.elapsedRealtime()
+        startedAtMillis = System.currentTimeMillis()
         lastLocation = null
         _g.value = GForce()
         _track.value = TrackState(running = true)
@@ -154,6 +158,34 @@ class LiveViewModel(app: Application) : AndroidViewModel(app), SensorEventListen
                 finished = true,
                 elapsedMs = SystemClock.elapsedRealtime() - startTime
             )
+        }
+        saveSession()
+    }
+
+    private fun saveSession() {
+        val s = _track.value
+        if (s.elapsedMs < 2000) return   // ignore accidental taps
+
+        val session = SessionEntity(
+            startedAt = startedAtMillis,
+            durationMs = s.elapsedMs,
+            distanceM = s.distanceM,
+            topSpeedKmh = s.topSpeedKmh,
+            avgSpeedKmh = s.avgSpeedKmh,
+            peakG = _g.value.peak
+        )
+        val points = s.route.mapIndexed { i, p ->
+            RoutePointEntity(
+                sessionId = 0,
+                latitude = p.latitude,
+                longitude = p.longitude,
+                position = i
+            )
+        }
+        // NonCancellable: the save still finishes if the user leaves the screen straight away
+        viewModelScope.launch(NonCancellable) {
+            dao.saveSession(session, points)
+            _track.update { it.copy(saved = true) }
         }
     }
 
@@ -249,6 +281,7 @@ fun LiveScreen(onExit: () -> Unit, vm: LiveViewModel = viewModel()) {
             if (track.finished) "Session finished" else "Live Session",
             style = MaterialTheme.typography.titleMedium
         )
+        if (track.saved) Text("Session saved to database")
         Text(formatTime(track.elapsedMs), style = MaterialTheme.typography.displayMedium)
         Text("%.0f km/h".format(track.speedKmh), style = MaterialTheme.typography.headlineLarge)
 
